@@ -288,3 +288,48 @@ def test_replace_cached_responses_rolls_back_on_insert_failure(tmp_path: Path):
     with pytest.raises(sqlite3.IntegrityError, match="insert rejected"):
         store.replace_cached_responses("key", [BatchResult("r0", {"new": True})])
     assert store.cached_responses("key")[0].response == {"old": True}
+
+
+@pytest.mark.parametrize("body_error", [False, True])
+def test_biosafety_refusal_is_cached_as_error_and_force_refresh_retries(
+    refresh_client, monkeypatch, body_error
+):
+    provider, client, kwargs = refresh_client
+    original_results = provider.results
+    error = {"code": "bio_policy", "message": "Content flagged"}
+
+    def refused_results(remote_job_id):
+        rows = original_results(remote_job_id)
+        rows[0] = BatchResult(
+            rows[0].custom_id,
+            {"error": error} if body_error else None,
+            error=None if body_error else error,
+        )
+        return rows
+
+    monkeypatch.setattr(provider, "results", refused_results)
+    first = complete_module.complete_prompts(["a", "b"], **kwargs)
+    assert first[0]["error"] == error
+    assert first[1]["generated_text"]
+    cached = complete_module.complete_prompts("a", min_repeat=3, **kwargs)
+    assert cached[0]["error"] == error
+    assert cached[0]["generated_text"] is None
+    assert len(provider.created) == 1
+
+    strict_kwargs = {**kwargs, "raise_on_error": True}
+    with pytest.raises(RuntimeError, match="bio_policy"):
+        complete_module.complete_prompts("a", **strict_kwargs)
+    assert len(provider.created) == 1
+
+    # A legacy completed job refusal is reused even without a response-cache row.
+    with client.store.connect() as conn:
+        conn.execute("DELETE FROM response_cache")
+    reused = complete_module.complete_prompts(["a", "b"], **kwargs)
+    assert reused[0]["error"] == error
+    assert len(provider.created) == 1
+
+    refreshed = complete_module.complete_prompts("a", force_refresh=True, **kwargs)
+    assert refreshed[0]["error"] == error
+    assert len(provider.created) == 2
+    complete_module.complete_prompts("a", **kwargs)
+    assert len(provider.created) == 2

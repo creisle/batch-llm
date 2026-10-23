@@ -68,7 +68,7 @@ results = complete_prompts(
 )
 ```
 
-Each unique prompt gets `min_repeat` fresh samples. Successful results atomically replace its cached samples, including their usage metadata, so later calls reuse the refreshed responses. Duplicate input prompts still share samples. Failed requests are returned as errors; if no samples succeed for a prompt, its previous cache is preserved. Each call with `force_refresh=True` starts a new job.
+Each unique prompt gets `min_repeat` fresh samples. Successful results atomically replace its cached samples, including their usage metadata, so later calls reuse the refreshed responses. Duplicate input prompts still share samples. Request errors raise `RuntimeError` by default, after successful results are cached. Pass `raise_on_error=False` to receive error rows. Biosafety refusals with code `bio_policy` are cached and reused as errors, even when more repeats are requested; `force_refresh=True` explicitly retries them and stores the new outcome. Other errors remain retryable; if a refresh produces no successful samples or biosafety refusals for a prompt, its previous cache is preserved. Each call with `force_refresh=True` starts a new job.
 
 ## Inputs
 

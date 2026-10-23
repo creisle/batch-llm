@@ -53,3 +53,11 @@ class BatchResult:
             error = self.response.get("error")
             if error is not None:
                 object.__setattr__(self, "error", error)
+
+    @property
+    def is_biosafety_refusal(self) -> bool:
+        """Whether this result is a reusable provider biosafety refusal."""
+        error = self.error
+        if isinstance(error, dict) and isinstance(error.get("error"), dict):
+            error = error["error"]
+        return isinstance(error, dict) and error.get("code") == "bio_policy"

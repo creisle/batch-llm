@@ -130,6 +130,9 @@ def complete_prompts(
     ``min_repeat`` samples each. Successful samples replace existing cached
     samples for that request; if none succeed, its old cache is preserved.
 
+    Biosafety refusals (bio_policy) are cached as errors and reused, including
+    when additional repeats are requested. Use force_refresh to attempt them again.
+
     Provider request failures raise RuntimeError after successful samples are cached.
     Set ``raise_on_error=False`` to return error rows for custom handling.
 
@@ -200,10 +203,15 @@ def complete_prompts(
     else:
         cached_by_key = {key: client.store.cached_responses(key)[:min_repeat] for key in cache_keys}
     cached_by_key = {
-        key: [result for result in results if result.error is None]
+        key: [result for result in results if result.error is None or result.is_biosafety_refusal]
         for key, results in cached_by_key.items()
     }
-    cached_counts = {key: len(cached_by_key[key]) for key in cache_keys}
+    cached_counts = {
+        key: min_repeat
+        if any(result.is_biosafety_refusal for result in cached_by_key[key])
+        else len(cached_by_key[key])
+        for key in cache_keys
+    }
     missing_prompts: list[str] = []
     missing_keys: list[str] = []
     for prompt in unique_prompts:
@@ -280,10 +288,16 @@ def complete_prompts(
                     result.custom_id,
                     _format_provider_error(result.error),
                 )
-            if result.response is not None and result.error is None:
+            if result.is_biosafety_refusal or (
+                result.response is not None and result.error is None
+            ):
                 cached_result = BatchResult(
                     custom_id=result.custom_id,
-                    response=result.response,
+                    response=(
+                        {**(result.response or {}), "error": result.error}
+                        if result.is_biosafety_refusal
+                        else result.response
+                    ),
                     usage=result.usage or _usage(result.response, provider),
                     usage_scope=result.usage_scope or ("request" if result.usage else None),
                     usage_id=result.usage_id

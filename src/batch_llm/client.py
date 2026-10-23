@@ -108,7 +108,10 @@ class BatchClient:
             )
             if job.completed:
                 previous_results = self.store.results(job.id)
-                if any(result.error is not None for result in previous_results):
+                if any(
+                    result.error is not None and not result.is_biosafety_refusal
+                    for result in previous_results
+                ):
                     # Persist a deterministic retry identity so later invocations
                     # resume an in-flight retry rather than submitting duplicates.
                     request_hash = hashlib.sha256(f"{request_hash}:retry".encode()).hexdigest()

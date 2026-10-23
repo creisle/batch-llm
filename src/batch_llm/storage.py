@@ -366,7 +366,11 @@ class Store:
                 rows = conn.execute(sql, params).fetchall()
                 for row in rows:
                     response = json.loads(row["response"])
-                    if isinstance(response, dict) and response.get("error") is not None:
+                    if (
+                        isinstance(response, dict)
+                        and response.get("error") is not None
+                        and not BatchResult("cached", response).is_biosafety_refusal
+                    ):
                         conn.execute(
                             "DELETE FROM response_cache WHERE request_hash = ? AND sample_index = ?",
                             (row["request_hash"], row["sample_index"]),
@@ -416,7 +420,7 @@ class Store:
             return int(next_index)
 
     def replace_cached_responses(self, request_hash: str, results: list[BatchResult]) -> None:
-        """Atomically replace a request's samples with successful results."""
+        """Atomically replace samples with successful results or biosafety refusals."""
         rows = [
             (
                 request_hash,
@@ -427,7 +431,10 @@ class Store:
                 result.usage_id,
             )
             for index, result in enumerate(
-                result for result in results if result.response is not None and result.error is None
+                result
+                for result in results
+                if result.response is not None
+                and (result.error is None or result.is_biosafety_refusal)
             )
         ]
         if not rows:
