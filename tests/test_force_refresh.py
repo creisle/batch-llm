@@ -61,7 +61,13 @@ def refresh_client(request, monkeypatch, tmp_path):
     provider = RefreshProvider(request.param)
     client = BatchClient(provider, storage_path=tmp_path)
     monkeypatch.setattr(complete_module, "BatchClient", lambda *args, **kwargs: client)
-    kwargs = dict(model="m", generation_config={}, provider=provider.name, cache_dir=tmp_path)
+    kwargs = dict(
+        raise_on_error=False,
+        model="m",
+        generation_config={},
+        provider=provider.name,
+        cache_dir=tmp_path,
+    )
     return provider, client, kwargs
 
 

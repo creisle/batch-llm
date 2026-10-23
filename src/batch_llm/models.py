@@ -46,3 +46,10 @@ class BatchResult:
     usage: dict[str, Any] | None = None
     usage_scope: str | None = None
     usage_id: str | None = None
+
+    def __post_init__(self) -> None:
+        """Recognize provider errors even when the transport reported success."""
+        if self.error is None and isinstance(self.response, dict):
+            error = self.response.get("error")
+            if error is not None:
+                object.__setattr__(self, "error", error)

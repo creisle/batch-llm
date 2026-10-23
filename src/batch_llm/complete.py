@@ -116,6 +116,7 @@ def complete_prompts(
     cache_dir: str | os.PathLike[str] | None = None,
     provider: str | None = None,
     force_refresh: bool = False,
+    raise_on_error: bool = True,
 ) -> list[dict[str, Any]]:
     """Complete prompts using the provider batch API.
 
@@ -128,6 +129,9 @@ def complete_prompts(
     ``force_refresh=True`` submits a new batch for every unique prompt, with
     ``min_repeat`` samples each. Successful samples replace existing cached
     samples for that request; if none succeed, its old cache is preserved.
+
+    Provider request failures raise RuntimeError after successful samples are cached.
+    Set ``raise_on_error=False`` to return error rows for custom handling.
 
     Identical work is persisted in SQLite and resumed across process restarts.
     A submission whose remote state cannot be proven after a crash is never
@@ -195,6 +199,10 @@ def complete_prompts(
         cached_by_key = {key: list(cached.get(key, []))[:min_repeat] for key in cache_keys}
     else:
         cached_by_key = {key: client.store.cached_responses(key)[:min_repeat] for key in cache_keys}
+    cached_by_key = {
+        key: [result for result in results if result.error is None]
+        for key, results in cached_by_key.items()
+    }
     cached_counts = {key: len(cached_by_key[key]) for key in cache_keys}
     missing_prompts: list[str] = []
     missing_keys: list[str] = []
@@ -293,6 +301,13 @@ def complete_prompts(
                     )
         for cache_key, results in refreshed_by_key.items():
             client.store.replace_cached_responses(cache_key, results)
+
+    failures = [
+        result for results in by_prompt.values() for result in results if result.error is not None
+    ]
+    if failures and raise_on_error:
+        detail = " | ".join(_format_provider_error(result.error) for result in failures[:5])
+        raise RuntimeError(f"{provider} batch request(s) failed: {detail}")
 
     config_json = json.dumps(cfg, sort_keys=True, default=str)
     output: list[dict[str, Any]] = []

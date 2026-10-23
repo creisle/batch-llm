@@ -260,3 +260,20 @@ def test_batch_job_identity_ignores_provider_ignored_generation_options(tmp_path
 
     assert job_a.id == job_b.id
     assert provider.created == 1
+
+
+def test_completed_provider_error_retries_and_resumes(tmp_path: Path):
+    provider = FakeProvider()
+    client = BatchClient(provider, storage_path=tmp_path)
+    first = client.submit("hello", model="m")
+    client.store.update_job(first.id, status=BatchStatus.COMPLETED)
+    client.store.save_results(
+        first.id, [BatchResult("request-0", {"error": {"code": "credit_balance_exhausted"}})]
+    )
+
+    retry = client.submit("hello", model="m")
+    resumed = client.submit("hello", model="m")
+    assert retry.id != first.id
+    assert resumed.id == retry.id
+    assert provider.created == 2
+    assert client.store.results(first.id)[0].error == {"code": "credit_balance_exhausted"}

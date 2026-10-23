@@ -365,6 +365,13 @@ class Store:
                 sql += " ORDER BY request_hash, sample_index"
                 rows = conn.execute(sql, params).fetchall()
                 for row in rows:
+                    response = json.loads(row["response"])
+                    if isinstance(response, dict) and response.get("error") is not None:
+                        conn.execute(
+                            "DELETE FROM response_cache WHERE request_hash = ? AND sample_index = ?",
+                            (row["request_hash"], row["sample_index"]),
+                        )
+                        continue
                     results[row["request_hash"]].append(
                         BatchResult(
                             custom_id=f"cache-{row['sample_index']}",

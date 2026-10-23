@@ -232,3 +232,15 @@ def test_bulk_cache_helpers(tmp_path: Path):
     assert store.cached_response_counts([]) == {}
     assert store.cached_responses_many([]) == {}
     assert store.cached_responses_many(["k1"], limit_per_key=0) == {"k1": []}
+
+
+def test_cached_body_error_is_evicted(tmp_path):
+    from batch_llm.storage import Store
+
+    store = Store(tmp_path)
+    store.add_cached_response("bad", {"error": {"code": "insufficient_quota"}})
+    store.add_cached_response("good", {"choices": [{"message": {"content": "ok"}}]})
+    cached = store.cached_responses_many(["bad", "good"])
+    assert cached["bad"] == []
+    assert len(cached["good"]) == 1
+    assert store.cached_response_counts(["bad"]).get("bad", 0) == 0

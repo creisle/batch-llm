@@ -379,6 +379,7 @@ def test_provider_error_has_readable_message_and_is_logged(tmp_path: Path, caplo
             provider="openai",
             api_key_var="OPENAI_API_KEY",
             cache_dir=tmp_path,
+            raise_on_error=False,
         )
 
     assert rows[0]["error"] == {
@@ -391,6 +392,11 @@ def test_provider_error_has_readable_message_and_is_logged(tmp_path: Path, caplo
     )
     assert "request=request-0" in caplog.text
     assert "max_tokens is too large" in caplog.text
+
+    with pytest.raises(RuntimeError, match="max_tokens is too large"):
+        complete_module.complete_prompts(
+            ["a"], model="m", generation_config={}, provider="openai", cache_dir=tmp_path
+        )
 
 
 def test_nested_provider_error_is_human_readable():

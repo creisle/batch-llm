@@ -96,15 +96,24 @@ class BatchClient:
         request_hash = self._hash_request(self.provider.name, model, identity_requests)
         if force_refresh:
             request_hash = hashlib.sha256(f"{request_hash}:{uuid.uuid4().hex}".encode()).hexdigest()
-        job_id = request_hash[:32]
-        job = self.store.create_or_get_job(
-            job_id=job_id,
-            provider=self.provider.name,
-            model=model,
-            endpoint="/v1/chat/completions",
-            request_hash=request_hash,
-            requests=requests,
-        )
+        while True:
+            job_id = request_hash[:32]
+            job = self.store.create_or_get_job(
+                job_id=job_id,
+                provider=self.provider.name,
+                model=model,
+                endpoint="/v1/chat/completions",
+                request_hash=request_hash,
+                requests=requests,
+            )
+            if job.completed:
+                previous_results = self.store.results(job.id)
+                if any(result.error is not None for result in previous_results):
+                    # Persist a deterministic retry identity so later invocations
+                    # resume an in-flight retry rather than submitting duplicates.
+                    request_hash = hashlib.sha256(f"{request_hash}:retry".encode()).hexdigest()
+                    continue
+            break
         if job.status.terminal or job.remote_job_id:
             return job
         return self._ensure_submitted(job.id)
