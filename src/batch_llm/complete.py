@@ -181,6 +181,9 @@ def complete_prompts(
     client = BatchClient(provider, api_key=os.environ.get(api_key_var), storage_path=cache_dir)
 
     unique_prompts = list(dict.fromkeys(row[dataset_text_field] for row in source))
+    input_indices: dict[str, list[int]] = {}
+    for index, row in enumerate(source):
+        input_indices.setdefault(row[dataset_text_field], []).append(index)
 
     def request_body(prompt: str) -> dict[str, Any]:
         messages = []
@@ -219,6 +222,38 @@ def complete_prompts(
         for _ in range(max(0, min_repeat - cached_counts.get(cache_key, 0))):
             missing_prompts.append(prompt)
             missing_keys.append(cache_key)
+    refusal_keys = {
+        key
+        for key, results in cached_by_key.items()
+        if any(result.is_biosafety_refusal for result in results)
+    }
+    logger.info(
+        "%s cache summary: inputs=%d unique_prompts=%d repeats=%d "
+        "cached_successes=%d cached_refusal_prompts=%d fully_cached_prompts=%d "
+        "missing_requests=%d force_refresh=%s database=%s",
+        provider,
+        len(source),
+        len(unique_prompts),
+        min_repeat,
+        sum(result.error is None for results in cached_by_key.values() for result in results),
+        len(refusal_keys),
+        sum(cached_counts[key] >= min_repeat for key in cache_keys),
+        len(missing_prompts),
+        force_refresh,
+        getattr(client.store, "path", cache_dir),
+    )
+    for prompt in unique_prompts:
+        key = request_info[prompt][0]
+        logger.info(
+            "%s prompt cache: input_indices=%s request_hash=%s "
+            "cached_samples=%d cached_refusal=%s missing_samples=%d",
+            provider,
+            input_indices[prompt],
+            key,
+            len(cached_by_key[key]),
+            key in refusal_keys,
+            max(0, min_repeat - cached_counts[key]),
+        )
     if missing_prompts:
         missing_request_rows = list(
             {
@@ -241,6 +276,24 @@ def complete_prompts(
             system_prompt=system_prompt,
             **submit_options,
         )
+        logger.info(
+            "%s using batch: batch=%s remote_batch=%s status=%s requests=%d",
+            provider,
+            job.id,
+            job.remote_job_id,
+            job.status.value,
+            len(missing_prompts),
+        )
+        for index, (prompt, key) in enumerate(zip(missing_prompts, missing_keys)):
+            logger.info(
+                "%s batch request mapping: request=request-%d input_indices=%s request_hash=%s",
+                provider,
+                index,
+                input_indices[prompt],
+                key,
+            )
+    else:
+        logger.info("%s all prompts satisfied from cache; no batch submission needed", provider)
     by_prompt: dict[str, list[Any]] = {
         prompt: list(cached_by_key.get(request_info[prompt][0], [])) for prompt in unique_prompts
     }
@@ -276,6 +329,20 @@ def complete_prompts(
                 )
             time.sleep(wait_interval_s)
 
+        logger.info(
+            "%s batch results: batch=%s remote_batch=%s total=%d succeeded=%d "
+            "biosafety_refusals=%d other_errors=%d",
+            provider,
+            job.id,
+            job.remote_job_id,
+            len(batch_results),
+            sum(result.error is None for result in batch_results),
+            sum(result.is_biosafety_refusal for result in batch_results),
+            sum(
+                result.error is not None and not result.is_biosafety_refusal
+                for result in batch_results
+            ),
+        )
         refreshed_by_key: dict[str, list[BatchResult]] = {}
         for prompt, cache_key, result in zip(missing_prompts, missing_keys, batch_results):
             by_prompt[prompt].append(result)

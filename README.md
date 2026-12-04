@@ -361,3 +361,12 @@ poetry run ruff format --check src tests
 ```
 
 The normal test suite uses fake provider clients and does not make paid API calls.
+
+### Cache and batch logging
+
+Enable INFO logging with `logging.basicConfig(level=logging.INFO)` to see cache
+summaries, the database path, per-prompt cache status, batch IDs and result counts.
+`missing_requests` counts samples needing batch processing, not necessarily new
+provider submissions: an existing job can be resumed. Batch request mapping logs
+link `request-N` to `input_indices` (zero-based positions in the original input)
+and the request hash. Prompt text is not logged. Cached refusals remain errors.

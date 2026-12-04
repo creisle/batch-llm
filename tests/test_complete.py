@@ -10,7 +10,10 @@ def _cached_result(text: str) -> BatchResult:
     return BatchResult(custom_id="cached", response={"choices": [{"message": {"content": text}}]})
 
 
-def test_complete_prompts_fully_cached_uses_one_bulk_read_and_no_cache_write(monkeypatch, tmp_path):
+def test_complete_prompts_fully_cached_uses_one_bulk_read_and_no_cache_write(
+    monkeypatch, tmp_path, caplog
+):
+    caplog.set_level("INFO", logger="batch_llm.complete")
     import batch_llm.complete as complete_module
 
     calls = {"lookup": 0, "ensure": 0, "submit": 0}
@@ -43,6 +46,12 @@ def test_complete_prompts_fully_cached_uses_one_bulk_read_and_no_cache_write(mon
     )
 
     assert calls == {"lookup": 1, "ensure": 0, "submit": 0}
+    assert "cached_successes=2" in caplog.text
+    assert "missing_requests=0" in caplog.text
+    assert "no batch submission needed" in caplog.text
+    assert "input_indices=[0]" in caplog.text
+    assert "input_indices=[1]" in caplog.text
+
     assert [row["generated_text"] for row in rows] == ["cached", "cached"]
 
 
@@ -549,6 +558,7 @@ def test_submit_while_leased_reuses_existing_remote_file():
         raise AssertionError("existing remote file should be reused")
 
     provider = SimpleNamespace(
+        name="fake",
         write_input=lambda requests, path: None,
         upload=upload,
         create=lambda *, job_id, model, file_id: created.append(file_id) or "batch-new",

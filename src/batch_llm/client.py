@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import socket
 import threading
@@ -15,6 +16,8 @@ from typing import Any
 from .models import BatchJob, BatchResult, BatchStatus
 from .providers.base import Provider
 from .storage import Store
+
+logger = logging.getLogger(__name__)
 
 
 class SubmissionUncertainError(RuntimeError):
@@ -118,6 +121,14 @@ class BatchClient:
                     continue
             break
         if job.status.terminal or job.remote_job_id:
+            logger.info(
+                "%s reusing existing batch: batch=%s remote_batch=%s status=%s requests=%d",
+                self.provider.name,
+                job.id,
+                job.remote_job_id,
+                job.status.value,
+                len(requests),
+            )
             return job
         return self._ensure_submitted(job.id)
 
@@ -241,7 +252,20 @@ class BatchClient:
         # A crash after this state transition may have created the remote job.
         # Recovery reconciles first and allows at most one persisted auto-retry.
         self.store.update_job(job.id, status=BatchStatus.SUBMITTING)
+        logger.debug(
+            "%s submitting new batch: batch=%s requests=%d",
+            self.provider.name,
+            job.id,
+            len(requests),
+        )
         remote_job_id = self.provider.create(job_id=job.id, model=job.model, file_id=remote_file_id)
+        logger.info(
+            "%s submitted new batch: batch=%s remote_batch=%s requests=%d",
+            self.provider.name,
+            job.id,
+            remote_job_id,
+            len(requests),
+        )
         self.store.update_job(
             job.id, remote_job_id=remote_job_id, status=BatchStatus.SUBMITTED, error=None
         )

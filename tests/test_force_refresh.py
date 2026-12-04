@@ -292,9 +292,10 @@ def test_replace_cached_responses_rolls_back_on_insert_failure(tmp_path: Path):
 
 @pytest.mark.parametrize("body_error", [False, True])
 def test_biosafety_refusal_is_cached_as_error_and_force_refresh_retries(
-    refresh_client, monkeypatch, body_error
+    refresh_client, monkeypatch, body_error, caplog
 ):
     provider, client, kwargs = refresh_client
+    caplog.set_level("INFO", logger="batch_llm.complete")
     original_results = provider.results
     error = {"code": "bio_policy", "message": "Content flagged"}
 
@@ -315,6 +316,9 @@ def test_biosafety_refusal_is_cached_as_error_and_force_refresh_retries(
     assert cached[0]["error"] == error
     assert cached[0]["generated_text"] is None
     assert len(provider.created) == 1
+    assert "request=request-0 input_indices=[0]" in caplog.text
+    assert "cached_refusal_prompts=1" in caplog.text
+    assert "biosafety_refusals=1 other_errors=0" in caplog.text
 
     strict_kwargs = {**kwargs, "raise_on_error": True}
     with pytest.raises(RuntimeError, match="bio_policy"):
